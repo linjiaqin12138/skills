@@ -51,7 +51,7 @@ argument-hint: [目标：新建项目 | 接入分层 | 写功能 | review 代码
 | UseCase | 一个完整应用动作：业务规则、编排、错误映射、重试/长等待、事务 | 一个 UseCase 塞多个动作（`action` 分派）、读全局配置 |
 | Provider | 无状态第三方单次传输函数，藏 SDK 细节 | 读配置、选账号、长轮询编排、专用异常类、无谓门面类 |
 | Repository | 数据库读写，接收 session，**不 commit** | 自己开事务、返回 Result、SQL 式命名 |
-| utils | 纯工具 + 机制型效应工具（按能力，可单调用方独立） | import 应用层、`common`/`framework`、领域码、藏在 Service 私有里 |
+| utils | 纯工具 + 机制型效应工具（按能力；出现即放，可单调用方独立） | import 应用层、`common`/`framework`、领域码、藏在 Service 私有里 |
 | Engine | 无领域知识、可独立发布的子系统（agent loop、回测引擎） | 装进 utils、写成 UseCase、依赖 protocols/services/use_cases |
 | models | 跨层共享的稳定领域结构 + Result/Error | 变成数据类回收站、在 Error 上挂协议序列化 |
 
@@ -73,7 +73,7 @@ argument-hint: [目标：新建项目 | 接入分层 | 写功能 | review 代码
 
 降级也是允许的：如果某个 UseCase 只有一个调用方、没有独立策略，把它收回 Service 里；不要为了"符合分层图"留着空壳层。
 
-另外还有一个**组件归属**问题（不是层级深度）：一个组件该是纯 `utils/`、机制型 `utils/<capability>`、UseCase 还是 **Engine**？机制工具以「可发现」优先（单调用方也可独立成模块）；引擎判据是"可独立发布的 SDK、无 domain knowledge、不依赖核心模型"——详见 `references/complexity-ladder.md` 与 `references/architecture.md`。
+另外还有一个**组件归属**问题（不是层级深度）：一个组件该是纯 `utils/`、机制型 `utils/<capability>`、UseCase 还是 **Engine**？机制工具与无副作用的纯工具都以「可发现」优先（出现即放，单调用方也可独立成模块）；引擎判据是"可独立发布的 SDK、无 domain knowledge、不依赖核心模型"——详见 `references/complexity-ladder.md` 与 `references/architecture.md`。
 
 细则见 `references/complexity-ladder.md`。
 

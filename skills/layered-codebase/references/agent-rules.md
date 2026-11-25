@@ -50,7 +50,8 @@
 - Service 在已有 UseCase 时不许写工作流、不许有通用 `run()`、不许做 UseCase 模型的校验。
 - UseCase 不许把多个独立动作塞进一个（不许 `action` 分派）。
 - `utils` 不许 import 任何应用层；不许建 `common` / `framework` / `infra` 式垃圾桶。
-- 机制型效应工具（无领域词 + 本地 IO + 机制码）按能力放进 `utils/<capability>`，**即使只有一个调用方**；不要长期藏在某个 Service 私有函数里。
+- **无业务语义、无副作用的纯工具**（解析、格式化、纯算法、字符串/路径处理）一出现就放 `utils/<capability>`，即使只有一个调用方；不要作为 Protocol / Service 的私有函数长期藏着。
+- 机制型效应工具（无领域词 + 本地 IO + 机制码）按能力放进 `utils/<capability>`，**同样即使只有一个调用方**；不要长期藏在某个 Service 私有函数里。
 - 写路径/文件/重试等机制代码前，**先搜** `utils/` 是否已有同能力；禁止重复实现。
 - **引擎（Engine）不许放进 `utils/`**，也不许写成 UseCase：引擎 = 无领域知识、可独立发布的子系统。引擎不许依赖 protocols/services/use_cases；只暴露一个门面。
 - 引擎不许使用模块级全局 client；运行模式（dry-run/sandbox/live、live/synthetic/replay）必须是显式配置；影响结果的随机性必须是显式入参，不许改全局随机数种子。
