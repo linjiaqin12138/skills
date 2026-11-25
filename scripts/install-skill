@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Install skills from this library into a project's Cursor / Kimi Code skills dir.
+
+Copies real files (no symlinks). Both targets use the Agent Skills directory form:
+
+  <project>/.cursor/skills/<name>/SKILL.md
+  <project>/.kimi-code/skills/<name>/SKILL.md
+
+Examples:
+  scripts/install-skill --list
+  scripts/install-skill layered-codebase --project ~/Project/foo --to cursor
+  scripts/install-skill layered-codebase md-html-ppt -p . --to both --force
+  scripts/install-skill agent-browser --project ~/Project/foo --to kimi
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+LIBRARY_ROOTS = (
+    REPO_ROOT / "skills",
+    REPO_ROOT / "vendor",
+)
+
+# Never ship secrets / local provider tokens into other projects.
+DEFAULT_EXCLUDE_NAMES = frozenset(
+    {
+        "config.json",
+        "__pycache__",
+        ".venv",
+        "node_modules",
+        ".git",
+        ".DS_Store",
+    }
+)
+
+ADAPTER_DIRS = {
+    "cursor": Path(".cursor") / "skills",
+    "kimi": Path(".kimi-code") / "skills",
+}
+
+
+def die(message: str, code: int = 1) -> None:
+    print(message, file=sys.stderr)
+    raise SystemExit(code)
+
+
+def parse_frontmatter_name(skill_md: Path) -> str | None:
+    try:
+        text = skill_md.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    for index in range(1, len(lines)):
+        if lines[index].strip() == "---":
+            block = lines[1:index]
+            break
+    else:
+        return None
+    for line in block:
+        if line.startswith("name:"):
+            value = line.split(":", 1)[1].strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            return value or None
+    return None
+
+
+def discover_skills() -> dict[str, Path]:
+    """Map installable skill name -> source directory. skills/ wins over vendor/."""
+    found: dict[str, Path] = {}
+    for root in LIBRARY_ROOTS:
+        if not root.is_dir():
+            continue
+        for child in sorted(root.iterdir(), key=lambda p: p.name):
+            skill_md = child / "SKILL.md"
+            if not child.is_dir() or not skill_md.is_file():
+                continue
+            # Prefer directory name as install identity (Cursor/Kimi convention).
+            name = child.name
+            if name in found:
+                continue
+            found[name] = child.resolve()
+    return found
+
+
+def resolve_requested(names: list[str], catalog: dict[str, Path]) -> list[tuple[str, Path]]:
+    resolved: list[tuple[str, Path]] = []
+    missing: list[str] = []
+    for raw in names:
+        name = raw.strip().rstrip("/")
+        if not name:
+            continue
+        if name in catalog:
+            resolved.append((name, catalog[name]))
+            continue
+        # Also allow matching frontmatter name when it differs from dirname.
+        matched = None
+        for dirname, path in catalog.items():
+            fm = parse_frontmatter_name(path / "SKILL.md")
+            if fm == name:
+                matched = (dirname, path)
+                break
+        if matched:
+            resolved.append(matched)
+        else:
+            missing.append(raw)
+    if missing:
+        available = ", ".join(sorted(catalog)) or "(none)"
+        die(f"unknown skill(s): {', '.join(missing)}\navailable: {available}")
+    if not resolved:
+        die("no skill specified; pass skill name(s) or use --list")
+    return resolved
+
+
+def ignore_names(directory: str, entries: list[str]) -> set[str]:
+    ignored: set[str] = set()
+    for entry in entries:
+        if entry in DEFAULT_EXCLUDE_NAMES:
+            ignored.add(entry)
+            continue
+        # Skip editor / bytecode noise.
+        if entry.endswith(".pyc") or entry.endswith(".pyo"):
+            ignored.add(entry)
+    return ignored
+
+
+def remove_path(path: Path) -> None:
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+
+
+def install_one(
+    name: str,
+    source: Path,
+    dest_root: Path,
+    *,
+    force: bool,
+    dry_run: bool,
+) -> Path:
+    dest = dest_root / name
+    if dest.exists() or dest.is_symlink():
+        if not force:
+            die(
+                f"destination exists (use --force to replace): {dest}"
+                + (" [symlink]" if dest.is_symlink() else "")
+            )
+        if dry_run:
+            print(f"would replace: {dest}")
+        else:
+            remove_path(dest)
+
+    if dry_run:
+        print(f"would copy: {source} -> {dest}")
+        return dest
+
+    dest_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest_root) as tmp:
+        staging = Path(tmp) / name
+        shutil.copytree(source, staging, ignore=ignore_names, symlinks=False)
+        # Atomic-ish replace within the skills directory.
+        os.replace(staging, dest)
+    return dest
+
+
+def cmd_list(catalog: dict[str, Path]) -> int:
+    print("name\tsource\tfrontmatter_name")
+    for name, path in sorted(catalog.items()):
+        fm = parse_frontmatter_name(path / "SKILL.md") or ""
+        rel = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path
+        print(f"{name}\t{rel}\t{fm}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Copy skills from this library into a project (.cursor / .kimi-code).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__,
+    )
+    parser.add_argument(
+        "skills",
+        nargs="*",
+        help="skill name(s) to install (directory name under skills/ or vendor/)",
+    )
+    parser.add_argument(
+        "-p",
+        "--project",
+        type=Path,
+        default=Path.cwd(),
+        help="target project root (default: cwd)",
+    )
+    parser.add_argument(
+        "--to",
+        choices=("cursor", "kimi", "both"),
+        default="both",
+        help="install target adapter (default: both)",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="replace existing skill dir or symlink",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print actions without writing",
+    )
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="list installable skills and exit",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    catalog = discover_skills()
+
+    if args.list:
+        return cmd_list(catalog)
+
+    selected = resolve_requested(args.skills, catalog)
+    project = args.project.expanduser().resolve()
+    if project.exists() and not project.is_dir():
+        die(f"project path is not a directory: {project}")
+    if not project.exists():
+        if args.dry_run:
+            print(f"would create project root: {project}")
+        else:
+            project.mkdir(parents=True, exist_ok=True)
+
+    adapters = ("cursor", "kimi") if args.to == "both" else (args.to,)
+    for name, source in selected:
+        for adapter in adapters:
+            dest_root = project / ADAPTER_DIRS[adapter]
+            dest = install_one(
+                name,
+                source,
+                dest_root,
+                force=args.force,
+                dry_run=args.dry_run,
+            )
+            rel_src = (
+                source.relative_to(REPO_ROOT)
+                if source.is_relative_to(REPO_ROOT)
+                else source
+            )
+            action = "would install" if args.dry_run else "installed"
+            print(f"{action} {name} -> {dest}  (from {rel_src})")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
