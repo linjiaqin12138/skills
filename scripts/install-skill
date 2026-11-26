@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Install skills from this library into a project's Cursor / Kimi Code skills dir.
+"""Install skills from this library into Cursor / Kimi Code skills dirs.
 
 Copies real files (no symlinks). Both targets use the Agent Skills directory form:
 
-  <project>/.cursor/skills/<name>/SKILL.md
+  ~/.cursor/skills/<name>/SKILL.md          (global, default)
+  ~/.kimi-code/skills/<name>/SKILL.md
+  <project>/.cursor/skills/<name>/SKILL.md  (with --project)
   <project>/.kimi-code/skills/<name>/SKILL.md
 
 Examples:
   scripts/install-skill --list
+  scripts/install-skill layered-codebase --to cursor
   scripts/install-skill layered-codebase --project ~/Project/foo --to cursor
   scripts/install-skill layered-codebase md-html-ppt -p . --to both --force
   scripts/install-skill agent-browser --project ~/Project/foo --to kimi
@@ -186,7 +189,10 @@ def cmd_list(catalog: dict[str, Path]) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Copy skills from this library into a project (.cursor / .kimi-code).",
+        description=(
+            "Copy skills from this library into Cursor / Kimi Code skills dirs "
+            "(default: ~/ for global; pass --project for a project)."
+        ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
@@ -199,8 +205,8 @@ def build_parser() -> argparse.ArgumentParser:
         "-p",
         "--project",
         type=Path,
-        default=Path.cwd(),
-        help="target project root (default: cwd)",
+        default=None,
+        help="target project root; omit to install globally under ~/",
     )
     parser.add_argument(
         "--to",
@@ -235,7 +241,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_list(catalog)
 
     selected = resolve_requested(args.skills, catalog)
-    project = args.project.expanduser().resolve()
+    # No --project → home directory (global ~/.cursor/skills, ~/.kimi-code/skills).
+    project = (args.project if args.project is not None else Path.home()).expanduser().resolve()
     if project.exists() and not project.is_dir():
         die(f"project path is not a directory: {project}")
     if not project.exists():

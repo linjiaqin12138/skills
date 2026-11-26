@@ -29,3 +29,5 @@
 另有体验中的第三方 Skill：`agent-browser`（浏览器自动化）、`redditlens`（Reddit 调研）、`claude-replay`（把 agent 会话历史做成可播放的 HTML 网页）。
 
 自研 Skill：`layered-codebase`——语言无关的分层架构规范（Protocol → Service → UseCase → Provider/Repository），含复杂度阶梯、测试归属、agent 写码红线与 review 清单，用于让 agent 写出来的代码结构一致、易 review、可增量演进。
+
+自研 Skill：`rsi`（`/rsi` 调用）——会话复盘与经验沉淀。从对话里找出踩过的坑和用户纠正，先按项目既有约定自发现记忆位置（如 `docs/conventions/project-rules.md`、`AGENTS.md`、ADR），再查重、合并计次、原地改造旧条目，同类出现 2 次就升格为 lint/测试/CI。不限于写代码，调研、写作、运营、视频也可用。
